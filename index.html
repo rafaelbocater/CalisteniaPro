@@ -352,6 +352,7 @@
                 <div class="flex flex-wrap items-center gap-4 text-xs mb-4 pb-3 border-b border-slate-100 dark:border-slate-800">
                     <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-emerald-500"></span> Treinado</span>
                     <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-sky-500"></span> Descanso Ativo</span>
+                    <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded border border-dashed border-amber-500 bg-amber-500/10"></span> Programado (Planilha)</span>
                     <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded border border-slate-300 dark:border-slate-700"></span> Sem registro</span>
                 </div>
 
@@ -568,6 +569,19 @@
                 </button>
             </div>
 
+            <!-- Painel de Diagnóstico da Conexão -->
+            <div id="sheets-diagnostic-box" class="p-3.5 rounded-xl bg-slate-100 dark:bg-dark-800/80 border border-slate-200 dark:border-slate-700 text-xs space-y-1.5">
+                <div class="flex items-center justify-between">
+                    <span class="font-semibold text-slate-600 dark:text-slate-300">Status da Leitura:</span>
+                    <a href="https://script.google.com/macros/s/AKfycbzCFDUEYQ2oLXbVQuBazjdAUtCd9aDuWbyc-Kp7Z-oVl6cgX2PgZxMK6pm2xmgKpgod/exec" target="_blank" rel="noopener noreferrer" class="text-emerald-500 hover:underline flex items-center gap-1 font-medium">
+                        Testar link em nova aba <i data-lucide="external-link" class="w-3 h-3"></i>
+                    </a>
+                </div>
+                <p id="sheets-diagnostic-msg" class="font-mono text-[11px] text-slate-500 dark:text-slate-400 break-words">
+                    Aguardando teste de importação...
+                </p>
+            </div>
+
             <!-- Accordion: Ver Código Apps Script -->
             <div class="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
                 <button type="button" onclick="toggleAppsScriptCode()" class="w-full px-4 py-3 bg-slate-50 dark:bg-dark-800/70 flex items-center justify-between text-left text-sm font-semibold hover:bg-slate-100 dark:hover:bg-dark-800 transition">
@@ -581,9 +595,9 @@
                 <div id="apps-script-panel" class="hidden p-4 bg-slate-950 text-slate-200 space-y-3 border-t border-slate-800">
                     <ol class="text-xs text-slate-300 space-y-1 list-decimal list-inside">
                         <li>Abra sua planilha no Google Sheets e clique em <strong>Extensões &gt; Apps Script</strong>.</li>
-                        <li>Apague o código atual e cole o script abaixo.</li>
-                        <li>Clique em <strong>Implantar &gt; Nova implantação &gt; App da Web</strong>.</li>
-                        <li>Em <em>"Quem pode acessar"</em>, selecione <strong>Qualquer pessoa</strong> e copie a URL gerada.</li>
+                        <li>Apague o código atual, cole o script abaixo e clique em <strong>Salvar</strong>.</li>
+                        <li>Clique em <strong>Implantar &gt; Gerenciar implantações &gt; Ícone de Lápis (Editar)</strong>.</li>
+                        <li>Em <em>"Versão"</em>, selecione <strong>Nova versão</strong> e clique em <strong>Implantar</strong> (assim você mantém a mesma URL!).</li>
                     </ol>
 
                     <div class="relative">
@@ -592,32 +606,58 @@
                             Copiar Código
                         </button>
                         <pre id="apps-script-code-block" class="text-[11px] font-mono bg-slate-900 p-3.5 rounded-xl overflow-x-auto text-emerald-300 leading-relaxed max-h-60">const SHEET_NAME = 'Acompanhamento Diário';
+const START_ROW = 10; // Dados começam na linha 10
+
+function formatCellDate(val) {
+  if (val instanceof Date) {
+    return Utilities.formatDate(val, Session.getScriptTimeZone(), 'dd/MM/yyyy');
+  }
+  return String(val || '').trim();
+}
 
 function doGet(e) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName(SHEET_NAME) || ss.getSheets()[0];
-  const data = sheet.getDataRange().getValues();
+  const lastRow = sheet.getLastRow();
   const rows = [];
-  
-  for (let i = 1; i &lt; data.length; i++) {
-    if (!data[i][0]) continue;
-    let rawDate = data[i][0];
-    let formattedDate = rawDate instanceof Date 
-      ? Utilities.formatDate(rawDate, Session.getScriptTimeZone(), 'dd/MM/yyyy')
-      : String(rawDate).trim();
-      
-    rows.push({
-      data: formattedDate,
-      diaSemana: String(data[i][1] || ''),
-      treinoRealizado: String(data[i][2] || ''),
-      intensidade: String(data[i][3] || ''),
-      duracao: Number(data[i][4] || 0),
-      observacoes: String(data[i][5] || '')
-    });
+
+  if (lastRow &gt;= START_ROW) {
+    // Lê da Coluna B (2) até a Coluna I (9) -> 8 colunas
+    const data = sheet.getRange(START_ROW, 2, lastRow - START_ROW + 1, 8).getValues();
+    for (let i = 0; i &lt; data.length; i++) {
+      const formattedDate = formatCellDate(data[i][0]);
+      if (!formattedDate) continue;
+
+      const treinouFlag = data[i][3]; // Col E: Treinou?
+      const treinoSugerido = String(data[i][2] || '').trim(); // Col D: Treino Sugerido
+      const treinoRealizado = String(data[i][4] || '').trim(); // Col F: Treino Realizado
+
+      if (!treinouFlag &amp;&amp; !treinoRealizado &amp;&amp; !treinoSugerido) continue;
+
+      rows.push({
+        data: formattedDate,
+        diaSemana: String(data[i][1] || ''),
+        treinoSugerido: treinoSugerido,
+        treinou: Boolean(treinouFlag),
+        treinoRealizado: treinoRealizado,
+        intensidade: String(data[i][5] || ''),
+        duracao: Number(data[i][6] || 0),
+        observacoes: String(data[i][7] || '')
+      });
+    }
   }
-  
+
+  const payload = JSON.stringify({ status: 'ok', version: 2, records: rows });
+  const callback = e &amp;&amp; e.parameter &amp;&amp; e.parameter.callback;
+
+  if (callback) {
+    return ContentService
+      .createTextOutput(callback + '(' + payload + ')')
+      .setMimeType(ContentService.MimeType.JAVASCRIPT);
+  }
+
   return ContentService
-    .createTextOutput(JSON.stringify({ status: 'ok', records: rows }))
+    .createTextOutput(payload)
     .setMimeType(ContentService.MimeType.JSON);
 }
 
@@ -626,37 +666,46 @@ function doPost(e) {
   const sheet = ss.getSheetByName(SHEET_NAME) || ss.getSheets()[0];
   const payload = JSON.parse(e.postData.contents);
   const items = Array.isArray(payload) ? payload : [payload];
-  const existingData = sheet.getDataRange().getValues();
-  
+
   items.forEach(item =&gt; {
+    const lastRow = sheet.getLastRow();
     let foundRow = -1;
-    for (let i = 1; i &lt; existingData.length; i++) {
-      let cellVal = existingData[i][0];
-      let cellStr = cellVal instanceof Date 
-        ? Utilities.formatDate(cellVal, Session.getScriptTimeZone(), 'dd/MM/yyyy')
-        : String(cellVal).trim();
-      if (cellStr === item.data) {
-        foundRow = i + 1;
-        break;
+
+    if (lastRow &gt;= START_ROW) {
+      const dateCol = sheet.getRange(START_ROW, 2, lastRow - START_ROW + 1, 1).getValues();
+      for (let i = 0; i &lt; dateCol.length; i++) {
+        if (formatCellDate(dateCol[i][0]) === item.data) {
+          foundRow = START_ROW + i;
+          break;
+        }
       }
     }
-    
-    const rowValues = [
-      item.data,
-      item.diaSemana,
-      item.treinoRealizado,
-      item.intensidade,
-      item.duracao,
-      item.observacoes
-    ];
-    
+
+    const isTrained = Boolean(item.treinou);
+
     if (foundRow &gt; 0) {
-      sheet.getRange(foundRow, 1, 1, 6).setValues([rowValues]);
+      sheet.getRange(foundRow, 5, 1, 5).setValues([[
+        isTrained,
+        item.treinoRealizado,
+        item.intensidade,
+        item.duracao,
+        item.observacoes
+      ]]);
     } else {
-      sheet.appendRow(rowValues);
+      const targetRow = Math.max(START_ROW, lastRow + 1);
+      sheet.getRange(targetRow, 2, 1, 8).setValues([[
+        item.data,
+        item.diaSemana,
+        item.treinoRealizado,
+        isTrained,
+        item.treinoRealizado,
+        item.intensidade,
+        item.duracao,
+        item.observacoes
+      ]]);
     }
   });
-  
+
   return ContentService
     .createTextOutput(JSON.stringify({ status: 'success', count: items.length }))
     .setMimeType(ContentService.MimeType.JSON);
@@ -726,9 +775,11 @@ function doPost(e) {
     <script>
         // ==================== ESTADO E DADOS INICIAIS ====================
         const DEFAULT_WEBHOOK_URL = 'https://script.google.com/macros/s/AKfycbzCFDUEYQ2oLXbVQuBazjdAUtCd9aDuWbyc-Kp7Z-oVl6cgX2PgZxMK6pm2xmgKpgod/exec';
+        const SPREADSHEET_ID = '18lTnmKeEEIwtUBPsghGdTisxzlkXqMteYKvUopboQ_c';
+        const SHEET_TAB_NAME = 'Acompanhamento Diário';
 
         const STORAGE_KEYS = {
-            LOGS: 'calistenia_pro_logs_v2',
+            LOGS: 'calistenia_pro_logs_v3',
             PLANS: 'calistenia_pro_plans_v2',
             THEME: 'calistenia_pro_theme',
             WEBHOOK_URL: 'calistenia_pro_sheets_webhook'
@@ -819,10 +870,38 @@ function doPost(e) {
         }
 
         function parseDateBRtoISO(brStr) {
-            const parts = brStr.trim().split('/');
-            if (parts.length !== 3) return null;
-            const [d, m, y] = parts;
-            return `${y.padStart(4, '20')}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+            if (!brStr) return null;
+            if (brStr instanceof Date && !isNaN(brStr)) {
+                return formatDateISO(brStr);
+            }
+            const str = String(brStr).trim();
+            // Formato Google gviz: Date(2026,10,28) -> mês é 0-indexado!
+            const gvizMatch = str.match(/^Date\((\d+),(\d+),(\d+)/);
+            if (gvizMatch) {
+                const y = gvizMatch[1];
+                const m = String(Number(gvizMatch[2]) + 1).padStart(2, '0');
+                const d = String(Number(gvizMatch[3])).padStart(2, '0');
+                return `${y}-${m}-${d}`;
+            }
+            // Formato ISO com ou sem horário: 2026-11-28 ou 2026-11-28T03:00:00.000Z
+            const isoMatch = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+            if (isoMatch) {
+                return `${isoMatch[1]}-${isoMatch[2].padStart(2, '0')}-${isoMatch[3].padStart(2, '0')}`;
+            }
+            // Formato BR: DD/MM/YYYY (com ou sem hora)
+            const brMatch = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
+            if (brMatch) {
+                const d = brMatch[1].padStart(2, '0');
+                const m = brMatch[2].padStart(2, '0');
+                const y = brMatch[3].length === 2 ? '20' + brMatch[3] : brMatch[3];
+                return `${y}-${m}-${d}`;
+            }
+            // Fallback via Date nativo (ex: "Sat Nov 28 2026 ...")
+            const parsed = new Date(str);
+            if (!isNaN(parsed.getTime())) {
+                return formatDateISO(parsed);
+            }
+            return null;
         }
 
         function getWeekdayNamePT(isoStr) {
@@ -845,17 +924,19 @@ function doPost(e) {
             workoutPlans = savedPlans ? JSON.parse(savedPlans) : JSON.parse(JSON.stringify(DEFAULT_PLANS));
 
             const savedLogs = localStorage.getItem(STORAGE_KEYS.LOGS);
-            if (savedLogs) {
-                logs = JSON.parse(savedLogs);
-            } else {
-                seedDemoData();
-            }
-
             let savedUrl = localStorage.getItem(STORAGE_KEYS.WEBHOOK_URL);
             if (!savedUrl && DEFAULT_WEBHOOK_URL) {
                 savedUrl = DEFAULT_WEBHOOK_URL;
                 localStorage.setItem(STORAGE_KEYS.WEBHOOK_URL, savedUrl);
             }
+
+            if (savedLogs) {
+                logs = JSON.parse(savedLogs);
+            } else if (!savedUrl) {
+                // Só gera dados fictícios se NÃO houver planilha vinculada
+                seedDemoData();
+            }
+
             document.getElementById('sheets-webhook-url').value = savedUrl || '';
             updateSyncStatusUI(savedUrl ? 'connected' : 'offline');
 
@@ -868,37 +949,6 @@ function doPost(e) {
             }
         }
 
-        function seedDemoData() {
-            const today = new Date();
-            const sampleOffsets = [
-                { daysAgo: 12, status: 'trained', workoutType: 'A', intensity: 'Moderada', duration: 45, notes: 'Flexões e paralelas com boa amplitude.' },
-                { daysAgo: 11, status: 'trained', workoutType: 'B', intensity: 'Intensa', duration: 50, notes: 'Barra fixa 4x7, remada australiana.' },
-                { daysAgo: 10, status: 'rest', workoutType: '-', intensity: '-', duration: 0, notes: 'Descanso e mobilidade de ombros.' },
-                { daysAgo: 9, status: 'trained', workoutType: 'C', intensity: 'Moderada', duration: 40, notes: 'Agachamento búlgaro e prancha.' },
-                { daysAgo: 7, status: 'trained', workoutType: 'A', intensity: 'Intensa', duration: 50, notes: 'Progressão na flexão pike.' },
-                { daysAgo: 6, status: 'trained', workoutType: 'B', intensity: 'Moderada', duration: 45, notes: 'Foco em isometria no topo da barra.' },
-                { daysAgo: 4, status: 'trained', workoutType: 'C', intensity: 'Moderada', duration: 45, notes: 'Pernas e core completos.' },
-                { daysAgo: 3, status: 'rest', workoutType: '-', intensity: '-', duration: 0, notes: 'Recuperação ativa.' },
-                { daysAgo: 2, status: 'trained', workoutType: 'A', intensity: 'Intensa', duration: 50, notes: 'Ótima energia no treino de empurrar.' },
-                { daysAgo: 1, status: 'trained', workoutType: 'B', intensity: 'Moderada', duration: 45, notes: 'Barra fixa supinada e pronada.' }
-            ];
-
-            sampleOffsets.forEach(item => {
-                const d = new Date(today);
-                d.setDate(today.getDate() - item.daysAgo);
-                const iso = formatDateISO(d);
-                logs[iso] = {
-                    date: iso,
-                    status: item.status,
-                    workoutType: item.workoutType,
-                    intensity: item.intensity,
-                    duration: item.duration,
-                    notes: item.notes
-                };
-            });
-            saveLogsToStorage();
-        }
-
         function saveLogsToStorage() {
             localStorage.setItem(STORAGE_KEYS.LOGS, JSON.stringify(logs));
         }
@@ -907,31 +957,77 @@ function doPost(e) {
             localStorage.setItem(STORAGE_KEYS.PLANS, JSON.stringify(workoutPlans));
         }
 
+        function seedDemoData() {
+            const today = new Date();
+            const splits = ['A', 'B', 'C'];
+            let splitIdx = 0;
+
+            for (let i = 10; i >= 1; i--) {
+                const d = new Date(today);
+                d.setDate(today.getDate() - i);
+                const iso = formatDateISO(d);
+
+                if (i % 4 === 0) {
+                    logs[iso] = {
+                        date: iso,
+                        status: 'rest',
+                        workoutType: '-',
+                        intensity: '-',
+                        duration: 0,
+                        notes: 'Descanso regenerativo e mobilidade.'
+                    };
+                } else {
+                    const type = splits[splitIdx % splits.length];
+                    splitIdx++;
+                    logs[iso] = {
+                        date: iso,
+                        status: 'trained',
+                        workoutType: type,
+                        intensity: i % 2 === 0 ? 'Intensa' : 'Moderada',
+                        duration: 45,
+                        notes: `${WORKOUT_FULL_NAMES[type]} concluído.`
+                    };
+                }
+            }
+            saveLogsToStorage();
+        }
+
         function updateTodayBanner() {
             const todayISO = getTodayISO();
             const entry = logs[todayISO];
-            const badge = document.getElementById('today-badge');
+
             const dateLabel = document.getElementById('today-date-label');
+            const badge = document.getElementById('today-badge');
             const headline = document.getElementById('today-headline');
             const subtext = document.getElementById('today-subtext');
 
-            dateLabel.textContent = `${formatDateBR(todayISO)} • ${getWeekdayNamePT(todayISO)}`;
+            if (dateLabel) {
+                dateLabel.textContent = `${getWeekdayNamePT(todayISO)}, ${formatDateBR(todayISO)}`;
+            }
 
-            if (!entry) {
-                badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30';
-                badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span> Pendente hoje';
-                headline.textContent = 'Pronto para treinar hoje?';
-                subtext.textContent = 'Mantenha a consistência! Registre sua sessão ou marque descanso regenerativo.';
+            if (!entry || entry.status === 'scheduled') {
+                const suggested = entry?.suggestedName ? ` (${entry.suggestedName})` : '';
+                if (badge) {
+                    badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30';
+                    badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span> Pendente hoje${suggested}`;
+                }
+                if (headline) headline.textContent = entry?.suggestedName ? `Hoje está programado: ${entry.suggestedName}` : 'Pronto para treinar hoje?';
+                if (subtext) subtext.textContent = 'Mantenha a consistência! Registre sua sessão ou marque descanso regenerativo.';
             } else if (entry.status === 'trained') {
-                badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
-                badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-400"></span> Concluído hoje';
-                headline.textContent = `${WORKOUT_FULL_NAMES[entry.workoutType] || 'Treino ' + entry.workoutType} registrado!`;
-                subtext.textContent = `Intensidade ${entry.intensity || 'Moderada'} (${entry.duration || 45} min)${entry.notes ? ' — ' + entry.notes : ''}`;
+                const fullName = WORKOUT_FULL_NAMES[entry.workoutType] || `Treino ${entry.workoutType}`;
+                if (badge) {
+                    badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+                    badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400"></span> Treino concluído`;
+                }
+                if (headline) headline.textContent = `${fullName} registrado!`;
+                if (subtext) subtext.textContent = `Intensidade ${entry.intensity || 'Moderada'} • ${entry.duration || 45} min${entry.notes ? ' — ' + entry.notes : ''}`;
             } else {
-                badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/30';
-                badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-sky-400"></span> Descanso hoje';
-                headline.textContent = 'Dia de recuperação ativa registrado';
-                subtext.textContent = entry.notes || 'O descanso faz parte da evolução muscular.';
+                if (badge) {
+                    badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/30';
+                    badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-sky-400"></span> Descanso ativo`;
+                }
+                if (headline) headline.textContent = 'Dia de recuperação registrado';
+                if (subtext) subtext.textContent = entry.notes || 'O descanso é parte fundamental da evolução na calistenia.';
             }
         }
 
@@ -1092,8 +1188,9 @@ function doPost(e) {
             // 2. Sequência atual (Streak - conta dias seguidos com 'trained' ou 'rest', quebrando se houver dia vazio no passado)
             let streak = 0;
             let checkDate = new Date(today);
-            // Se hoje ainda não foi registrado, começa a contar de ontem
-            if (!logs[formatDateISO(checkDate)]) {
+            // Se hoje ainda não foi concluído (vazio ou apenas programado), começa a contar de ontem
+            const todayEntry = logs[formatDateISO(checkDate)];
+            if (!todayEntry || todayEntry.status === 'scheduled') {
                 checkDate.setDate(checkDate.getDate() - 1);
             }
             while (true) {
@@ -1196,7 +1293,7 @@ function doPost(e) {
                 labels.push(d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }));
 
                 const entry = logs[iso];
-                if (!entry) {
+                if (!entry || entry.status === 'scheduled') {
                     dataValues.push(0.2);
                     bgColors.push(isDark ? 'rgba(51, 65, 85, 0.4)' : 'rgba(203, 213, 225, 0.5)');
                 } else if (entry.status === 'rest') {
@@ -1238,6 +1335,7 @@ function doPost(e) {
                                     d.setDate(d.getDate() - (13 - idx));
                                     const entry = logs[formatDateISO(d)];
                                     if (!entry) return 'Sem registro';
+                                    if (entry.status === 'scheduled') return `Programado: ${entry.suggestedName || 'Treino ' + entry.workoutType}`;
                                     if (entry.status === 'rest') return 'Dia de Descanso';
                                     return `Treino ${entry.workoutType} — Intensidade: ${entry.intensity || 'Moderada'} (${entry.duration || 45} min)`;
                                 }
@@ -1580,11 +1678,19 @@ function doPost(e) {
                                 Treino ${entry.workoutType}
                             </span>
                         `;
-                    } else {
+                    } else if (entry.status === 'rest') {
                         cellStyle = 'bg-sky-500/15 border-sky-500/40 hover:bg-sky-500/25';
                         badgeHtml = `
                             <span class="px-1.5 py-0.5 rounded text-[10px] sm:text-xs font-semibold bg-sky-500/20 text-sky-500">
                                 Descanso
+                            </span>
+                        `;
+                    } else if (entry.status === 'scheduled') {
+                        const isRestProg = entry.workoutType === '-';
+                        cellStyle = 'bg-amber-500/5 border-dashed border-amber-500/40 hover:border-amber-500';
+                        badgeHtml = `
+                            <span class="px-1.5 py-0.5 rounded text-[10px] sm:text-[11px] font-medium bg-amber-500/15 text-amber-600 dark:text-amber-300 truncate block">
+                                ${isRestProg ? 'Prog: Descanso' : 'Prog: Treino ' + entry.workoutType}
                             </span>
                         `;
                     }
@@ -1616,7 +1722,15 @@ function doPost(e) {
             document.getElementById('log-date').value = dateISO;
             updateWeekdayPreview();
 
-            const status = defaultStatus || (entry ? entry.status : 'trained');
+            // Se o dia estiver apenas 'scheduled' (programado), abre pronto para confirmar treino ou descanso sugerido
+            let status = defaultStatus;
+            if (!status) {
+                if (entry && entry.status === 'scheduled') {
+                    status = entry.workoutType === '-' ? 'rest' : 'trained';
+                } else {
+                    status = entry ? entry.status : 'trained';
+                }
+            }
             const radios = document.getElementsByName('log-status');
             radios.forEach(r => r.checked = (r.value === status));
 
@@ -1683,77 +1797,102 @@ function doPost(e) {
 
         // ==================== HISTÓRICO & EXPORTAÇÃO ====================
         function renderHistoryTable() {
-            const filter = document.getElementById('history-filter').value;
             const tbody = document.getElementById('history-table-body');
+            if (!tbody) return;
 
+            const filter = document.getElementById('history-filter')?.value || 'all';
             const entries = Object.values(logs)
-                .filter(item => filter === 'all' || item.status === filter)
+                .filter(entry => entry.status !== 'scheduled')
+                .filter(entry => {
+                    if (filter === 'trained') return entry.status === 'trained';
+                    if (filter === 'rest') return entry.status === 'rest';
+                    return true;
+                })
                 .sort((a, b) => b.date.localeCompare(a.date));
 
             if (entries.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="7" class="py-8 text-center text-sm text-slate-400">Nenhum registro encontrado para este filtro.</td></tr>`;
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="7" class="py-8 text-center text-sm text-slate-400">
+                            Nenhum registro encontrado para este filtro.
+                        </td>
+                    </tr>
+                `;
                 return;
             }
 
-            tbody.innerHTML = entries.map(item => `
-                <tr class="hover:bg-slate-50 dark:hover:bg-dark-800/40 transition">
-                    <td class="py-3 px-3 font-mono text-xs font-semibold">${formatDateBR(item.date)}</td>
-                    <td class="py-3 px-3 text-xs text-slate-500 dark:text-slate-400">${getWeekdayNamePT(item.date)}</td>
-                    <td class="py-3 px-3">
-                        ${item.status === 'trained' 
-                            ? `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-500">${WORKOUT_FULL_NAMES[item.workoutType] || 'Treino ' + item.workoutType}</span>`
-                            : '<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-sky-500/10 text-sky-500">Descanso</span>'
-                        }
-                    </td>
-                    <td class="py-3 px-3 text-xs font-medium">${item.status === 'trained' ? (item.intensity || 'Moderada') : '—'}</td>
-                    <td class="py-3 px-3 font-mono text-xs">${item.status === 'trained' ? `${item.duration || 45} min` : '—'}</td>
-                    <td class="py-3 px-3 text-xs text-slate-500 dark:text-slate-400 max-w-xs truncate">${item.notes || '—'}</td>
-                    <td class="py-3 px-3 text-right">
-                        <button onclick="openLogModal('${item.date}')" class="text-xs font-semibold text-emerald-500 hover:underline">Editar</button>
-                    </td>
-                </tr>
-            `).join('');
+            tbody.innerHTML = entries.map(entry => {
+                const isTrained = entry.status === 'trained';
+                const treinoLabel = isTrained
+                    ? (WORKOUT_FULL_NAMES[entry.workoutType] || `Treino ${entry.workoutType}`)
+                    : 'Descanso Ativo';
+
+                return `
+                    <tr class="hover:bg-slate-50 dark:hover:bg-dark-800/40 transition">
+                        <td class="py-3 px-3 font-mono text-xs font-semibold whitespace-nowrap">${formatDateBR(entry.date)}</td>
+                        <td class="py-3 px-3 text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">${getWeekdayNamePT(entry.date)}</td>
+                        <td class="py-3 px-3 whitespace-nowrap">
+                            <span class="px-2.5 py-1 rounded-lg text-xs font-semibold ${
+                                isTrained
+                                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                    : 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
+                            }">
+                                ${treinoLabel}
+                            </span>
+                        </td>
+                        <td class="py-3 px-3 text-xs font-medium">${isTrained ? (entry.intensity || 'Moderada') : '-'}</td>
+                        <td class="py-3 px-3 font-mono text-xs">${isTrained ? `${entry.duration || 45} min` : '-'}</td>
+                        <td class="py-3 px-3 text-xs text-slate-500 dark:text-slate-400 max-w-xs truncate">${entry.notes || '-'}</td>
+                        <td class="py-3 px-3 text-right whitespace-nowrap">
+                            <button onclick="openLogModal('${entry.date}')" class="p-1.5 rounded-lg text-slate-400 hover:text-emerald-500 hover:bg-emerald-500/10 transition" title="Editar registro">
+                                <i data-lucide="pencil" class="w-4 h-4"></i>
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+
+            lucide.createIcons();
         }
 
-        function exportData(format) {
-            const entries = Object.values(logs).sort((a, b) => a.date.localeCompare(b.date));
+        function exportData(format = 'csv') {
+            const entries = Object.values(logs)
+                .filter(e => e.status !== 'scheduled')
+                .sort((a, b) => a.date.localeCompare(b.date));
+
             if (entries.length === 0) {
-                showToast('Não há dados para exportar.', 'info');
+                showToast('Não há registros para exportar.', 'info');
                 return;
             }
 
-            let content = '';
-            let mime = '';
-            let filename = `calistenia-acompanhamento-${getTodayISO()}`;
-
-            if (format === 'json') {
-                content = JSON.stringify(entries, null, 2);
-                mime = 'application/json';
-                filename += '.json';
-            } else {
-                const header = 'Data,Dia da Semana,Treino Realizado,Intensidade,Duração (min),Observações / Sensações\n';
+            if (format === 'csv') {
+                const headers = ['Data', 'Dia da Semana', 'Treinou?', 'Treino Realizado', 'Intensidade', 'Duracao (min)', 'Observacoes'];
                 const rows = entries.map(e => {
-                    const treinoLabel = e.status === 'trained' ? (WORKOUT_FULL_NAMES[e.workoutType] || `Treino ${e.workoutType}`) : 'Descanso';
-                    const intens = e.status === 'trained' ? (e.intensity || 'Moderada') : '-';
-                    const dur = e.status === 'trained' ? (e.duration || 45) : 0;
-                    return `${formatDateBR(e.date)},${getWeekdayNamePT(e.date)},"${treinoLabel}",${intens},${dur},"${(e.notes || '').replace(/"/g, '""')}"`;
-                }).join('\n');
-                content = header + rows;
-                mime = 'text/csv;charset=utf-8;';
-                filename += '.csv';
-            }
+                    const isTrained = e.status === 'trained';
+                    return [
+                        formatDateBR(e.date),
+                        getWeekdayNamePT(e.date),
+                        isTrained ? 'Sim' : 'Nao',
+                        isTrained ? (WORKOUT_FULL_NAMES[e.workoutType] || `Treino ${e.workoutType}`) : 'Descanso',
+                        isTrained ? (e.intensity || 'Moderada') : '-',
+                        isTrained ? (e.duration || 45) : 0,
+                        `"${(e.notes || '').replace(/"/g, '""')}"`
+                    ].join(',');
+                });
 
-            const blob = new Blob([content], { type: mime });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = filename;
-            a.click();
-            URL.revokeObjectURL(url);
-            showToast(`Arquivo ${filename} exportado!`);
+                const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\n');
+                const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = `calistenia-historico-${getTodayISO()}.csv`;
+                link.click();
+                URL.revokeObjectURL(url);
+                showToast('Arquivo CSV exportado com sucesso!');
+            }
         }
 
-        // ==================== INTEGRAÇÃO GOOGLE SHEETS (APPS SCRIPT) ====================
+        // ==================== INTEGRAÇÃO GOOGLE SHEETS (LEITURA DIRETA + APPS SCRIPT) ====================
         function openSheetsModal() {
             const savedUrl = localStorage.getItem(STORAGE_KEYS.WEBHOOK_URL) || DEFAULT_WEBHOOK_URL || '';
             document.getElementById('sheets-webhook-url').value = savedUrl;
@@ -1761,66 +1900,241 @@ function doPost(e) {
             document.getElementById('sheets-modal').classList.add('flex');
             lucide.createIcons();
         }
+
+        function fetchViaAppsScriptJSONP(webhookUrl) {
+            return new Promise((resolve, reject) => {
+                const cbName = 'gs_cb_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
+                const script = document.createElement('script');
+                const sep = webhookUrl.includes('?') ? '&' : '?';
+
+                const cleanup = () => {
+                    delete window[cbName];
+                    if (script.parentNode) script.parentNode.removeChild(script);
+                };
+
+                const timer = setTimeout(() => {
+                    cleanup();
+                    reject(new Error('Timeout JSONP Apps Script'));
+                }, 8000);
+
+                window[cbName] = (data) => {
+                    clearTimeout(timer);
+                    cleanup();
+                    resolve(data);
+                };
+
+                script.onerror = () => {
+                    clearTimeout(timer);
+                    cleanup();
+                    reject(new Error('Falha ao carregar script JSONP'));
+                };
+
+                script.src = `${webhookUrl}${sep}callback=${cbName}&_t=${Date.now()}`;
+                document.body.appendChild(script);
+            });
+        }
+
+        function fetchDirectlyFromGoogleSheetGViz() {
+            return new Promise((resolve, reject) => {
+                const script = document.createElement('script');
+                const tq = encodeURIComponent('SELECT B, C, D, E, F, G, H, I');
+                const sheetName = encodeURIComponent(SHEET_TAB_NAME);
+                const range = encodeURIComponent('B10:I200');
+                const prevHandler = window.google?.visualization?.Query?.setResponse;
+
+                window.google = window.google || {};
+                window.google.visualization = window.google.visualization || {};
+                window.google.visualization.Query = window.google.visualization.Query || {};
+
+                const timer = setTimeout(() => {
+                    if (script.parentNode) script.parentNode.removeChild(script);
+                    reject(new Error('Timeout GViz'));
+                }, 7000);
+
+                window.google.visualization.Query.setResponse = (response) => {
+                    clearTimeout(timer);
+                    if (script.parentNode) script.parentNode.removeChild(script);
+                    if (prevHandler) window.google.visualization.Query.setResponse = prevHandler;
+
+                    if (!response || response.status !== 'ok' || !response.table) {
+                        reject(new Error('Resposta GViz inválida'));
+                        return;
+                    }
+
+                    const records = (response.table.rows || []).map(r => {
+                        const c = r.c || [];
+                        return {
+                            data: c[0]?.f || c[0]?.v || '',
+                            diaSemana: c[1]?.v || '',
+                            treinoSugerido: c[2]?.v || '',
+                            treinou: c[3]?.v === true || String(c[3]?.v).toUpperCase() === 'TRUE',
+                            treinoRealizado: c[4]?.v || '',
+                            intensidade: c[5]?.v || '',
+                            duracao: Number(c[6]?.v || 0),
+                            observacoes: c[7]?.v || ''
+                        };
+                    }).filter(row => row.data);
+
+                    resolve({ status: 'ok', version: 2, records });
+                };
+
+                script.onerror = () => {
+                    clearTimeout(timer);
+                    if (script.parentNode) script.parentNode.removeChild(script);
+                    reject(new Error('Planilha privada ou inacessível via GViz'));
+                };
+
+                script.src = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:json&sheet=${sheetName}&range=${range}&tq=${tq}`;
+                document.body.appendChild(script);
+            });
+        }
+
         async function importFromSheets(silent = false) {
             const webhookUrl = localStorage.getItem(STORAGE_KEYS.WEBHOOK_URL) || DEFAULT_WEBHOOK_URL;
-            if (!webhookUrl) {
-                if (!silent) showToast('Cole e salve a URL do Google Apps Script primeiro.', 'info');
-                return;
+            const diagEl = document.getElementById('sheets-diagnostic-msg');
+            updateSyncStatusUI('syncing');
+            if (diagEl) diagEl.textContent = 'Conectando ao Google Apps Script...';
+
+            let data = null;
+            let sourceUsed = '';
+
+            // 1. Tenta primeiro via Fetch direto (funciona no StackBlitz / Vercel / navegador real)
+            if (webhookUrl) {
+                try {
+                    const res = await fetch(`${webhookUrl}?_t=${Date.now()}`, { redirect: 'follow', cache: 'no-store' });
+                    if (res.ok) {
+                        data = await res.json();
+                        sourceUsed = 'Apps Script (Fetch)';
+                    }
+                } catch (e1) {
+                    // 2. Fallback via JSONP caso haja restrição de CORS
+                    try {
+                        data = await fetchViaAppsScriptJSONP(webhookUrl);
+                        sourceUsed = 'Apps Script (JSONP)';
+                    } catch (e2) {
+                        console.warn('Apps Script inacessível, tentando leitura direta GViz...', e2);
+                    }
+                }
             }
 
-            updateSyncStatusUI('syncing');
-            try {
-                const response = await fetch(webhookUrl);
-                if (!response.ok) throw new Error('Falha na resposta HTTP');
-                const data = await response.json();
-
-                if (!data || !Array.isArray(data.records)) {
-                    throw new Error('Formato de resposta inválido');
+            // 3. Fallback direto via Google Visualization API
+            if (!data) {
+                try {
+                    data = await fetchDirectlyFromGoogleSheetGViz();
+                    sourceUsed = 'Planilha Direta (GViz)';
+                } catch (e3) {
+                    console.warn('Leitura GViz indisponível:', e3);
                 }
+            }
 
-                let importedCount = 0;
-                data.records.forEach(row => {
-                    const isoDate = parseDateBRtoISO(row.data);
-                    if (!isoDate) return;
+            if (data) {
+                const rawList = Array.isArray(data)
+                    ? data
+                    : (Array.isArray(data.records) ? data.records : (Array.isArray(data.data) ? data.data : null));
 
-                    const treinoStr = String(row.treinoRealizado || '').trim();
-                    const isRest = treinoStr.toLowerCase().includes('descanso') || treinoStr === '-' || treinoStr === '';
+                if (rawList) {
+                    const { importedCount, scheduledCount } = processImportedRecords(rawList);
+                    saveLogsToStorage();
+                    updateAllViews();
+                    updateSyncStatusUI('connected');
 
-                    let workoutType = 'A';
-                    if (treinoStr.includes('Treino B') || treinoStr.toLowerCase().includes('puxar')) workoutType = 'B';
-                    else if (treinoStr.includes('Treino C') || treinoStr.toLowerCase().includes('pernas')) workoutType = 'C';
+                    const sample = rawList[0] ? ` | Exemplo[0]: data="${rawList[0].data}", sug="${rawList[0].treinoSugerido}", real="${rawList[0].treinoRealizado}"` : '';
+                    const summary = `[${sourceUsed}] Lidos: ${rawList.length} linhas | Realizados: ${importedCount} | Programados: ${scheduledCount}${sample}`;
+                    if (diagEl) diagEl.textContent = summary;
 
-                    logs[isoDate] = {
-                        date: isoDate,
-                        status: isRest ? 'rest' : 'trained',
-                        workoutType: isRest ? '-' : workoutType,
-                        intensity: isRest ? '-' : (row.intensidade || 'Moderada'),
-                        duration: isRest ? 0 : (Number(row.duracao) || 45),
-                        notes: row.observacoes || ''
-                    };
-                    importedCount++;
-                });
+                    if (!silent) {
+                        if (importedCount === 0 && scheduledCount === 0) {
+                            showToast(`Conexão OK, mas 0 linhas válidas retornadas.`, 'info');
+                        } else if (scheduledCount === 0 && data.version !== 2) {
+                            showToast(`${importedCount} treinos lidos. Publique "Nova versão" no Apps Script para os programados.`, 'info');
+                        } else {
+                            showToast(`Sincronizado: ${importedCount} realizados e ${scheduledCount} programados!`);
+                        }
+                    }
+                    return;
+                }
+            }
 
-                saveLogsToStorage();
-                updateAllViews();
-                updateSyncStatusUI('connected');
-                if (!silent) showToast(`${importedCount} registros importados da planilha!`);
-            } catch (err) {
-                console.error('Erro ao importar do Google Sheets:', err);
-                updateSyncStatusUI('error');
-                if (!silent) showToast('Não foi possível importar. Verifique se o Web App está público ("Qualquer pessoa").', 'error');
+            updateSyncStatusUI(webhookUrl ? 'connected' : 'error');
+            const errMsg = 'Bloqueado pelo sandbox da prévia ou script sem acesso "Qualquer pessoa". Teste no StackBlitz ou clique em "Testar link em nova aba".';
+            if (diagEl) diagEl.textContent = errMsg;
+            if (!silent) {
+                showToast('Não foi possível ler na prévia. Abra no StackBlitz ou verifique a implantação.', 'error');
             }
         }
 
+        function processImportedRecords(records) {
+            let importedCount = 0;
+            let scheduledCount = 0;
+            const freshLogs = {};
+
+            records.forEach(row => {
+                // Normaliza todas as chaves (minúsculo e sem acentos/espaços) para aceitar qualquer retorno do Apps Script
+                const norm = {};
+                Object.keys(row || {}).forEach(k => {
+                    const cleanKey = k.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+                    norm[cleanKey] = row[k];
+                });
+
+                const rawDate = norm.data || norm.date || '';
+                const isoDate = parseDateBRtoISO(rawDate);
+                if (!isoDate) return;
+
+                const realizadoStr = String(norm.treinorealizado || norm.treino || norm.realizado || '').trim();
+                const sugeridoStr = String(norm.treinosugerido || norm.sugerido || norm.programado || '').trim();
+                const treinouVal = norm.treinou;
+                const isCompleted = treinouVal === true || String(treinouVal).toUpperCase() === 'TRUE' || String(treinouVal).toLowerCase() === 'sim' || realizadoStr !== '';
+
+                const refText = isCompleted ? realizadoStr : sugeridoStr;
+                const lowerRef = refText.toLowerCase();
+                const isRestDay = lowerRef.includes('descanso') || lowerRef.includes('mobilidade') || lowerRef.includes('alongamento') || refText === '-';
+
+                let workoutType = 'A';
+                if (refText.includes('Treino B') || lowerRef.includes('puxar')) workoutType = 'B';
+                else if (refText.includes('Treino C') || lowerRef.includes('pernas')) workoutType = 'C';
+
+                if (isCompleted) {
+                    freshLogs[isoDate] = {
+                        date: isoDate,
+                        status: isRestDay ? 'rest' : 'trained',
+                        workoutType: isRestDay ? '-' : workoutType,
+                        intensity: isRestDay ? '-' : (norm.intensidade || 'Moderada'),
+                        duration: isRestDay ? 0 : (Number(norm.duracao || norm.duracaomin || 45)),
+                        notes: norm.observacoes || norm.observacoessensacoes || ''
+                    };
+                    importedCount++;
+                } else if (sugeridoStr) {
+                    freshLogs[isoDate] = {
+                        date: isoDate,
+                        status: 'scheduled',
+                        workoutType: isRestDay ? '-' : workoutType,
+                        suggestedName: sugeridoStr,
+                        intensity: '-',
+                        duration: 0,
+                        notes: norm.observacoes || norm.observacoessensacoes || ''
+                    };
+                    scheduledCount++;
+                }
+            });
+
+            if (importedCount > 0 || scheduledCount > 0) {
+                logs = freshLogs;
+            }
+
+            return { importedCount, scheduledCount };
+        }
+
         function formatEntryForSheet(entry) {
+            const isTrained = entry.status === 'trained';
             return {
                 data: formatDateBR(entry.date),
                 diaSemana: getWeekdayNamePT(entry.date),
-                treinoRealizado: entry.status === 'trained'
+                treinou: isTrained,
+                treinoRealizado: isTrained
                     ? (WORKOUT_FULL_NAMES[entry.workoutType] || `Treino ${entry.workoutType}`)
                     : 'Descanso',
-                intensidade: entry.status === 'trained' ? (entry.intensity || 'Moderada') : '-',
-                duracao: entry.status === 'trained' ? (entry.duration || 45) : 0,
+                intensidade: isTrained ? (entry.intensity || 'Moderada') : '-',
+                duracao: isTrained ? (entry.duration || 45) : 0,
                 observacoes: entry.notes || ''
             };
         }
@@ -1853,7 +2167,9 @@ function doPost(e) {
                 return;
             }
 
-            const entries = Object.values(logs).sort((a, b) => a.date.localeCompare(b.date));
+            const entries = Object.values(logs)
+                .filter(e => e.status !== 'scheduled')
+                .sort((a, b) => a.date.localeCompare(b.date));
             if (entries.length === 0) {
                 showToast('Não há registros locais para sincronizar.', 'info');
                 return;
