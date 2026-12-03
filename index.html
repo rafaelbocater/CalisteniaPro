@@ -553,15 +553,15 @@
                     </button>
                 </div>
                 <p class="text-xs text-slate-500 dark:text-slate-400">
-                    Quando configurada, qualquer treino salvo ou editado aqui será enviado automaticamente para sua planilha no Google Drive.
+                    Cada dia salvo é enviado apenas uma vez e atualizado na linha correspondente à data (sem duplicar linhas).
                 </p>
             </div>
 
             <!-- Botões de Sincronização Manual -->
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                <button onclick="syncAllToSheets()" id="btn-sync-all" class="p-3.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 font-semibold text-sm flex items-center justify-center gap-2 transition">
+                <button onclick="syncPendingToSheets()" id="btn-sync-all" class="p-3.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 font-semibold text-sm flex items-center justify-center gap-2 transition">
                     <i data-lucide="upload-cloud" class="w-4 h-4"></i>
-                    Sincronizar Tudo Agora
+                    <span id="btn-sync-all-label">Enviar Pendentes</span>
                 </button>
                 <button onclick="importFromSheets()" id="btn-import-sheets" class="p-3.5 rounded-xl bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 text-sky-600 dark:text-sky-400 font-semibold text-sm flex items-center justify-center gap-2 transition">
                     <i data-lucide="download-cloud" class="w-4 h-4"></i>
@@ -587,7 +587,7 @@
                 <button type="button" onclick="toggleAppsScriptCode()" class="w-full px-4 py-3 bg-slate-50 dark:bg-dark-800/70 flex items-center justify-between text-left text-sm font-semibold hover:bg-slate-100 dark:hover:bg-dark-800 transition">
                     <span class="flex items-center gap-2">
                         <i data-lucide="code-2" class="w-4 h-4 text-emerald-500"></i>
-                        Ver Código Apps Script (Passo a Passo)
+                        Ver Código Apps Script Anti-Duplicidade (Atualizado)
                     </span>
                     <i data-lucide="chevron-down" id="script-chevron" class="w-4 h-4 text-slate-400 transition-transform"></i>
                 </button>
@@ -595,9 +595,9 @@
                 <div id="apps-script-panel" class="hidden p-4 bg-slate-950 text-slate-200 space-y-3 border-t border-slate-800">
                     <ol class="text-xs text-slate-300 space-y-1 list-decimal list-inside">
                         <li>Abra sua planilha no Google Sheets e clique em <strong>Extensões &gt; Apps Script</strong>.</li>
-                        <li>Apague o código atual, cole o script abaixo e clique em <strong>Salvar</strong>.</li>
+                        <li>Substitua o código atual pelo script abaixo (ele normaliza datas para <strong>nunca duplicar linhas</strong>) e clique em <strong>Salvar</strong>.</li>
                         <li>Clique em <strong>Implantar &gt; Gerenciar implantações &gt; Ícone de Lápis (Editar)</strong>.</li>
-                        <li>Em <em>"Versão"</em>, selecione <strong>Nova versão</strong> e clique em <strong>Implantar</strong> (assim você mantém a mesma URL!).</li>
+                        <li>Em <em>"Versão"</em>, selecione <strong>Nova versão</strong> e clique em <strong>Implantar</strong>.</li>
                     </ol>
 
                     <div class="relative">
@@ -608,11 +608,22 @@
                         <pre id="apps-script-code-block" class="text-[11px] font-mono bg-slate-900 p-3.5 rounded-xl overflow-x-auto text-emerald-300 leading-relaxed max-h-60">const SHEET_NAME = 'Acompanhamento Diário';
 const START_ROW = 10; // Dados começam na linha 10
 
-function formatCellDate(val) {
-  if (val instanceof Date) {
+function normalizeDateKey(val) {
+  if (!val) return '';
+  if (val instanceof Date &amp;&amp; !isNaN(val)) {
     return Utilities.formatDate(val, Session.getScriptTimeZone(), 'dd/MM/yyyy');
   }
-  return String(val || '').trim();
+  const str = String(val).trim();
+  const isoMatch = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (isoMatch) {
+    return ('0' + isoMatch[3]).slice(-2) + '/' + ('0' + isoMatch[2]).slice(-2) + '/' + isoMatch[1];
+  }
+  const brMatch = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
+  if (brMatch) {
+    const y = brMatch[3].length === 2 ? '20' + brMatch[3] : brMatch[3];
+    return ('0' + brMatch[1]).slice(-2) + '/' + ('0' + brMatch[2]).slice(-2) + '/' + y;
+  }
+  return str;
 }
 
 function doGet(e) {
@@ -622,15 +633,14 @@ function doGet(e) {
   const rows = [];
 
   if (lastRow &gt;= START_ROW) {
-    // Lê da Coluna B (2) até a Coluna I (9) -> 8 colunas
     const data = sheet.getRange(START_ROW, 2, lastRow - START_ROW + 1, 8).getValues();
     for (let i = 0; i &lt; data.length; i++) {
-      const formattedDate = formatCellDate(data[i][0]);
+      const formattedDate = normalizeDateKey(data[i][0]);
       if (!formattedDate) continue;
 
-      const treinouFlag = data[i][3]; // Col E: Treinou?
-      const treinoSugerido = String(data[i][2] || '').trim(); // Col D: Treino Sugerido
-      const treinoRealizado = String(data[i][4] || '').trim(); // Col F: Treino Realizado
+      const treinouFlag = data[i][3];
+      const treinoSugerido = String(data[i][2] || '').trim();
+      const treinoRealizado = String(data[i][4] || '').trim();
 
       if (!treinouFlag &amp;&amp; !treinoRealizado &amp;&amp; !treinoSugerido) continue;
 
@@ -647,7 +657,7 @@ function doGet(e) {
     }
   }
 
-  const payload = JSON.stringify({ status: 'ok', version: 2, records: rows });
+  const payload = JSON.stringify({ status: 'ok', version: 3, records: rows });
   const callback = e &amp;&amp; e.parameter &amp;&amp; e.parameter.callback;
 
   if (callback) {
@@ -662,53 +672,65 @@ function doGet(e) {
 }
 
 function doPost(e) {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const sheet = ss.getSheetByName(SHEET_NAME) || ss.getSheets()[0];
-  const payload = JSON.parse(e.postData.contents);
-  const items = Array.isArray(payload) ? payload : [payload];
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheetByName(SHEET_NAME) || ss.getSheets()[0];
+    const payload = JSON.parse(e.postData.contents);
+    const items = Array.isArray(payload) ? payload : [payload];
 
-  items.forEach(item =&gt; {
+    // Mapeia todas as datas já existentes na planilha (evita duplicidades)
     const lastRow = sheet.getLastRow();
-    let foundRow = -1;
-
+    const dateRowMap = {};
     if (lastRow &gt;= START_ROW) {
       const dateCol = sheet.getRange(START_ROW, 2, lastRow - START_ROW + 1, 1).getValues();
       for (let i = 0; i &lt; dateCol.length; i++) {
-        if (formatCellDate(dateCol[i][0]) === item.data) {
-          foundRow = START_ROW + i;
-          break;
+        const key = normalizeDateKey(dateCol[i][0]);
+        if (key &amp;&amp; !dateRowMap[key]) {
+          dateRowMap[key] = START_ROW + i;
         }
       }
     }
 
-    const isTrained = Boolean(item.treinou);
+    items.forEach(item =&gt; {
+      const targetKey = normalizeDateKey(item.data);
+      if (!targetKey) return;
 
-    if (foundRow &gt; 0) {
-      sheet.getRange(foundRow, 5, 1, 5).setValues([[
-        isTrained,
-        item.treinoRealizado,
-        item.intensidade,
-        item.duracao,
-        item.observacoes
-      ]]);
-    } else {
-      const targetRow = Math.max(START_ROW, lastRow + 1);
-      sheet.getRange(targetRow, 2, 1, 8).setValues([[
-        item.data,
-        item.diaSemana,
-        item.treinoRealizado,
-        isTrained,
-        item.treinoRealizado,
-        item.intensidade,
-        item.duracao,
-        item.observacoes
-      ]]);
-    }
-  });
+      const isTrained = Boolean(item.treinou);
+      const existingRow = dateRowMap[targetKey];
 
-  return ContentService
-    .createTextOutput(JSON.stringify({ status: 'success', count: items.length }))
-    .setMimeType(ContentService.MimeType.JSON);
+      if (existingRow) {
+        // Atualiza a linha existente nas colunas E..I (5 a 9)
+        sheet.getRange(existingRow, 5, 1, 5).setValues([[
+          isTrained,
+          item.treinoRealizado,
+          item.intensidade,
+          item.duracao,
+          item.observacoes
+        ]]);
+      } else {
+        const newRow = Math.max(START_ROW, sheet.getLastRow() + 1);
+        sheet.getRange(newRow, 2, 1, 8).setValues([[
+          targetKey,
+          item.diaSemana,
+          item.treinoRealizado,
+          isTrained,
+          item.treinoRealizado,
+          item.intensidade,
+          item.duracao,
+          item.observacoes
+        ]]);
+        dateRowMap[targetKey] = newRow;
+      }
+    });
+
+    return ContentService
+      .createTextOutput(JSON.stringify({ status: 'success', count: items.length }))
+      .setMimeType(ContentService.MimeType.JSON);
+  } finally {
+    lock.releaseLock();
+  }
 }</pre>
                     </div>
                 </div>
@@ -764,7 +786,7 @@ function doPost(e) {
                 <i data-lucide="alert-triangle" class="w-6 h-6"></i>
             </div>
             <h3 class="text-lg font-bold">Limpar registros?</h3>
-            <p class="text-sm text-slate-500 dark:text-slate-400">Isso apagará todos os dias marcados no histórico para você começar sua planilha do zero.</p>
+            <p class="text-sm text-slate-500 dark:text-slate-400">Isso apagará todos os dias marcados no histórico local para você começar sua planilha do zero.</p>
             <div class="flex gap-2 justify-center pt-2">
                 <button onclick="closeConfirmModal()" class="flex-1 py-2.5 rounded-xl bg-slate-100 dark:bg-dark-800 text-sm font-semibold">Cancelar</button>
                 <button onclick="executeClearData()" class="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold">Sim, Limpar</button>
@@ -785,7 +807,6 @@ function doPost(e) {
             WEBHOOK_URL: 'calistenia_pro_sheets_webhook'
         };
 
-        // Planos padrão alinhados à planilha 'Treino de Calistenia - Acompanhamento Diário'
         const DEFAULT_PLANS = {
             A: {
                 id: 'A',
@@ -840,13 +861,12 @@ function doPost(e) {
             'Intensa': 5
         };
 
-        let logs = {}; // Formato: { 'YYYY-MM-DD': { date, status: 'trained'|'rest', workoutType, intensity, duration, notes } }
+        let logs = {}; // { 'YYYY-MM-DD': { date, status, workoutType, intensity, duration, notes, synced } }
         let workoutPlans = {};
         let activeWorkoutKey = 'A';
         let currentCalendarDate = new Date();
         let frequencyChartInstance = null;
 
-        // Estado do Cronômetro
         let timerSeconds = 60;
         let timerDefault = 60;
         let timerInterval = null;
@@ -875,7 +895,6 @@ function doPost(e) {
                 return formatDateISO(brStr);
             }
             const str = String(brStr).trim();
-            // Formato Google gviz: Date(2026,10,28) -> mês é 0-indexado!
             const gvizMatch = str.match(/^Date\((\d+),(\d+),(\d+)/);
             if (gvizMatch) {
                 const y = gvizMatch[1];
@@ -883,12 +902,10 @@ function doPost(e) {
                 const d = String(Number(gvizMatch[3])).padStart(2, '0');
                 return `${y}-${m}-${d}`;
             }
-            // Formato ISO com ou sem horário: 2026-11-28 ou 2026-11-28T03:00:00.000Z
             const isoMatch = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
             if (isoMatch) {
                 return `${isoMatch[1]}-${isoMatch[2].padStart(2, '0')}-${isoMatch[3].padStart(2, '0')}`;
             }
-            // Formato BR: DD/MM/YYYY (com ou sem hora)
             const brMatch = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
             if (brMatch) {
                 const d = brMatch[1].padStart(2, '0');
@@ -896,7 +913,6 @@ function doPost(e) {
                 const y = brMatch[3].length === 2 ? '20' + brMatch[3] : brMatch[3];
                 return `${y}-${m}-${d}`;
             }
-            // Fallback via Date nativo (ex: "Sat Nov 28 2026 ...")
             const parsed = new Date(str);
             if (!isNaN(parsed.getTime())) {
                 return formatDateISO(parsed);
@@ -911,7 +927,7 @@ function doPost(e) {
             return name.charAt(0).toUpperCase() + name.slice(1);
         }
 
-        // ==================== INICIALIZAÇÃO E DADOS DE EXEMPLO ====================
+        // ==================== INICIALIZAÇÃO ====================
         function initApp() {
             const savedTheme = localStorage.getItem(STORAGE_KEYS.THEME);
             if (savedTheme === 'light') {
@@ -933,7 +949,6 @@ function doPost(e) {
             if (savedLogs) {
                 logs = JSON.parse(savedLogs);
             } else if (!savedUrl) {
-                // Só gera dados fictícios se NÃO houver planilha vinculada
                 seedDemoData();
             }
 
@@ -943,7 +958,6 @@ function doPost(e) {
             lucide.createIcons();
             updateAllViews();
 
-            // Puxa automaticamente os registros mais recentes da planilha ao iniciar
             if (savedUrl) {
                 importFromSheets(true);
             }
@@ -951,6 +965,7 @@ function doPost(e) {
 
         function saveLogsToStorage() {
             localStorage.setItem(STORAGE_KEYS.LOGS, JSON.stringify(logs));
+            updatePendingButtonBadge();
         }
 
         function savePlansToStorage() {
@@ -974,7 +989,8 @@ function doPost(e) {
                         workoutType: '-',
                         intensity: '-',
                         duration: 0,
-                        notes: 'Descanso regenerativo e mobilidade.'
+                        notes: 'Descanso regenerativo e mobilidade.',
+                        synced: false
                     };
                 } else {
                     const type = splits[splitIdx % splits.length];
@@ -985,7 +1001,8 @@ function doPost(e) {
                         workoutType: type,
                         intensity: i % 2 === 0 ? 'Intensa' : 'Moderada',
                         duration: 45,
-                        notes: `${WORKOUT_FULL_NAMES[type]} concluído.`
+                        notes: `${WORKOUT_FULL_NAMES[type]} concluído.`,
+                        synced: false
                     };
                 }
             }
@@ -1040,6 +1057,7 @@ function doPost(e) {
             renderExerciseList();
             renderCalendar();
             renderHistoryTable();
+            updatePendingButtonBadge();
             lucide.createIcons();
         }
 
@@ -1124,6 +1142,15 @@ function doPost(e) {
             }
         }
 
+        function updatePendingButtonBadge() {
+            const label = document.getElementById('btn-sync-all-label');
+            if (!label) return;
+            const pendingCount = Object.values(logs).filter(e => e.status !== 'scheduled' && !e.synced).length;
+            label.textContent = pendingCount > 0
+                ? `Enviar Pendentes (${pendingCount})`
+                : 'Tudo Sincronizado ✓';
+        }
+
         function closeSheetsModal() {
             document.getElementById('sheets-modal').classList.add('hidden');
             document.getElementById('sheets-modal').classList.remove('flex');
@@ -1154,7 +1181,8 @@ function doPost(e) {
                     workoutType: '-',
                     intensity: '-',
                     duration: 0,
-                    notes: 'Descanso regenerativo registrado.'
+                    notes: 'Descanso regenerativo registrado.',
+                    synced: false
                 };
                 logs[todayISO] = entry;
                 saveLogsToStorage();
@@ -1168,7 +1196,6 @@ function doPost(e) {
         function updateMetrics() {
             const today = new Date();
             
-            // 1. Dias treinados na semana atual (Domingo a Sábado)
             const startOfWeek = new Date(today);
             startOfWeek.setDate(today.getDate() - today.getDay());
             startOfWeek.setHours(0, 0, 0, 0);
@@ -1185,10 +1212,8 @@ function doPost(e) {
             const weekPct = Math.min(100, Math.round((weekTrained / weeklyGoal) * 100));
             document.getElementById('metric-week-bar').style.width = `${weekPct}%`;
 
-            // 2. Sequência atual (Streak - conta dias seguidos com 'trained' ou 'rest', quebrando se houver dia vazio no passado)
             let streak = 0;
             let checkDate = new Date(today);
-            // Se hoje ainda não foi concluído (vazio ou apenas programado), começa a contar de ontem
             const todayEntry = logs[formatDateISO(checkDate)];
             if (!todayEntry || todayEntry.status === 'scheduled') {
                 checkDate.setDate(checkDate.getDate() - 1);
@@ -1205,7 +1230,6 @@ function doPost(e) {
             }
             document.getElementById('metric-streak').textContent = streak;
 
-            // 3. Total de sessões no mês atual
             const currentYear = today.getFullYear();
             const currentMonth = today.getMonth();
             let monthTrained = 0;
@@ -1218,7 +1242,6 @@ function doPost(e) {
             document.getElementById('metric-month-total').textContent = monthTrained;
             document.getElementById('metric-month-name').textContent = today.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
 
-            // 4. Taxa de Adesão (últimos 30 dias considerando meta de 5x por semana = ~21 treinos em 30 dias)
             let last30Trained = 0;
             for (let i = 0; i < 30; i++) {
                 const d = new Date(today);
@@ -1226,7 +1249,7 @@ function doPost(e) {
                 const entry = logs[formatDateISO(d)];
                 if (entry && entry.status === 'trained') last30Trained++;
             }
-            const target30 = 21; // ~5x/semana
+            const target30 = 21;
             const adherence = Math.min(100, Math.round((last30Trained / target30) * 100));
             document.getElementById('metric-adherence').textContent = `${adherence}%`;
         }
@@ -1469,7 +1492,8 @@ function doPost(e) {
                 workoutType: plan.id,
                 intensity: 'Moderada',
                 duration: 45,
-                notes: `${WORKOUT_FULL_NAMES[plan.id] || plan.shortName} concluído pelo app.`
+                notes: `${WORKOUT_FULL_NAMES[plan.id] || plan.shortName} concluído pelo app.`,
+                synced: false
             };
             logs[todayISO] = entry;
             saveLogsToStorage();
@@ -1483,7 +1507,6 @@ function doPost(e) {
             pushEntryToGoogleSheets(entry);
         }
 
-        // Modal Adicionar/Editar Exercício
         function openAddExerciseModal() {
             document.getElementById('ex-modal-title').textContent = 'Novo Exercício';
             document.getElementById('ex-edit-id').value = '';
@@ -1616,7 +1639,6 @@ function doPost(e) {
             document.getElementById('timer-status').textContent = 'Pronto';
         }
 
-        // Alerta sonoro nativo via Web Audio API (zero dependências externas)
         function playBeepSound() {
             try {
                 const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -1625,13 +1647,11 @@ function doPost(e) {
                 oscillator.connect(gainNode);
                 gainNode.connect(audioCtx.destination);
                 oscillator.type = 'sine';
-                oscillator.frequency.setValueAtTime(880, audioCtx.currentTime); // Lá 5
+                oscillator.frequency.setValueAtTime(880, audioCtx.currentTime);
                 gainNode.gain.setValueAtTime(0.2, audioCtx.currentTime);
                 oscillator.start();
                 oscillator.stop(audioCtx.currentTime + 0.35);
-            } catch (err) {
-                // Ignora caso navegador bloqueie áudio sem interação
-            }
+            } catch (err) {}
         }
 
         // ==================== CALENDÁRIO INTERATIVO ====================
@@ -1656,12 +1676,10 @@ function doPost(e) {
             const grid = document.getElementById('calendar-grid');
             let html = '';
 
-            // Espaços vazios antes do dia 1
             for (let i = 0; i < firstDayIndex; i++) {
                 html += `<div class="h-14 sm:h-20 rounded-xl bg-slate-50/50 dark:bg-dark-800/20"></div>`;
             }
 
-            // Dias do mês
             for (let day = 1; day <= daysInMonth; day++) {
                 const iso = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
                 const entry = logs[iso];
@@ -1722,7 +1740,6 @@ function doPost(e) {
             document.getElementById('log-date').value = dateISO;
             updateWeekdayPreview();
 
-            // Se o dia estiver apenas 'scheduled' (programado), abre pronto para confirmar treino ou descanso sugerido
             let status = defaultStatus;
             if (!status) {
                 if (entry && entry.status === 'scheduled') {
@@ -1775,7 +1792,7 @@ function doPost(e) {
             const duration = status === 'trained' ? (parseInt(document.getElementById('log-duration').value) || 45) : 0;
             const notes = document.getElementById('log-notes').value.trim();
 
-            const entry = { date, status, workoutType, intensity, duration, notes };
+            const entry = { date, status, workoutType, intensity, duration, notes, synced: false };
             logs[date] = entry;
             saveLogsToStorage();
             closeLogModal();
@@ -1829,7 +1846,10 @@ function doPost(e) {
 
                 return `
                     <tr class="hover:bg-slate-50 dark:hover:bg-dark-800/40 transition">
-                        <td class="py-3 px-3 font-mono text-xs font-semibold whitespace-nowrap">${formatDateBR(entry.date)}</td>
+                        <td class="py-3 px-3 font-mono text-xs font-semibold whitespace-nowrap">
+                            ${formatDateBR(entry.date)}
+                            ${entry.synced ? '<span title="Sincronizado com Google Sheets" class="text-emerald-500 ml-1">✓</span>' : '<span title="Pendente de envio" class="text-amber-400 ml-1">•</span>'}
+                        </td>
                         <td class="py-3 px-3 text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">${getWeekdayNamePT(entry.date)}</td>
                         <td class="py-3 px-3 whitespace-nowrap">
                             <span class="px-2.5 py-1 rounded-lg text-xs font-semibold ${
@@ -1892,10 +1912,11 @@ function doPost(e) {
             }
         }
 
-        // ==================== INTEGRAÇÃO GOOGLE SHEETS (LEITURA DIRETA + APPS SCRIPT) ====================
+        // ==================== INTEGRAÇÃO GOOGLE SHEETS (ANTI-DUPLICIDADE) ====================
         function openSheetsModal() {
             const savedUrl = localStorage.getItem(STORAGE_KEYS.WEBHOOK_URL) || DEFAULT_WEBHOOK_URL || '';
             document.getElementById('sheets-webhook-url').value = savedUrl;
+            updatePendingButtonBadge();
             document.getElementById('sheets-modal').classList.remove('hidden');
             document.getElementById('sheets-modal').classList.add('flex');
             lucide.createIcons();
@@ -1975,7 +1996,7 @@ function doPost(e) {
                         };
                     }).filter(row => row.data);
 
-                    resolve({ status: 'ok', version: 2, records });
+                    resolve({ status: 'ok', version: 3, records });
                 };
 
                 script.onerror = () => {
@@ -1998,7 +2019,6 @@ function doPost(e) {
             let data = null;
             let sourceUsed = '';
 
-            // 1. Tenta primeiro via Fetch direto (funciona no StackBlitz / Vercel / navegador real)
             if (webhookUrl) {
                 try {
                     const res = await fetch(`${webhookUrl}?_t=${Date.now()}`, { redirect: 'follow', cache: 'no-store' });
@@ -2007,7 +2027,6 @@ function doPost(e) {
                         sourceUsed = 'Apps Script (Fetch)';
                     }
                 } catch (e1) {
-                    // 2. Fallback via JSONP caso haja restrição de CORS
                     try {
                         data = await fetchViaAppsScriptJSONP(webhookUrl);
                         sourceUsed = 'Apps Script (JSONP)';
@@ -2017,7 +2036,6 @@ function doPost(e) {
                 }
             }
 
-            // 3. Fallback direto via Google Visualization API
             if (!data) {
                 try {
                     data = await fetchDirectlyFromGoogleSheetGViz();
@@ -2038,28 +2056,21 @@ function doPost(e) {
                     updateAllViews();
                     updateSyncStatusUI('connected');
 
-                    const sample = rawList[0] ? ` | Exemplo[0]: data="${rawList[0].data}", sug="${rawList[0].treinoSugerido}", real="${rawList[0].treinoRealizado}"` : '';
-                    const summary = `[${sourceUsed}] Lidos: ${rawList.length} linhas | Realizados: ${importedCount} | Programados: ${scheduledCount}${sample}`;
+                    const summary = `[${sourceUsed}] Lidos: ${rawList.length} linhas | Realizados: ${importedCount} | Programados: ${scheduledCount}`;
                     if (diagEl) diagEl.textContent = summary;
 
                     if (!silent) {
-                        if (importedCount === 0 && scheduledCount === 0) {
-                            showToast(`Conexão OK, mas 0 linhas válidas retornadas.`, 'info');
-                        } else if (scheduledCount === 0 && data.version !== 2) {
-                            showToast(`${importedCount} treinos lidos. Publique "Nova versão" no Apps Script para os programados.`, 'info');
-                        } else {
-                            showToast(`Sincronizado: ${importedCount} realizados e ${scheduledCount} programados!`);
-                        }
+                        showToast(`Importado: ${importedCount} realizados e ${scheduledCount} programados!`);
                     }
                     return;
                 }
             }
 
             updateSyncStatusUI(webhookUrl ? 'connected' : 'error');
-            const errMsg = 'Bloqueado pelo sandbox da prévia ou script sem acesso "Qualquer pessoa". Teste no StackBlitz ou clique em "Testar link em nova aba".';
+            const errMsg = 'Bloqueado pelo sandbox da prévia ou script sem acesso "Qualquer pessoa".';
             if (diagEl) diagEl.textContent = errMsg;
             if (!silent) {
-                showToast('Não foi possível ler na prévia. Abra no StackBlitz ou verifique a implantação.', 'error');
+                showToast('Não foi possível ler na prévia. Abra no app publicado.', 'error');
             }
         }
 
@@ -2069,7 +2080,6 @@ function doPost(e) {
             const freshLogs = {};
 
             records.forEach(row => {
-                // Normaliza todas as chaves (minúsculo e sem acentos/espaços) para aceitar qualquer retorno do Apps Script
                 const norm = {};
                 Object.keys(row || {}).forEach(k => {
                     const cleanKey = k.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
@@ -2094,13 +2104,15 @@ function doPost(e) {
                 else if (refText.includes('Treino C') || lowerRef.includes('pernas')) workoutType = 'C';
 
                 if (isCompleted) {
+                    // Tudo que veio da planilha já está sincronizado (synced: true)
                     freshLogs[isoDate] = {
                         date: isoDate,
                         status: isRestDay ? 'rest' : 'trained',
                         workoutType: isRestDay ? '-' : workoutType,
                         intensity: isRestDay ? '-' : (norm.intensidade || 'Moderada'),
                         duration: isRestDay ? 0 : (Number(norm.duracao || norm.duracaomin || 45)),
-                        notes: norm.observacoes || norm.observacoessensacoes || ''
+                        notes: norm.observacoes || norm.observacoessensacoes || '',
+                        synced: true
                     };
                     importedCount++;
                 } else if (sugeridoStr) {
@@ -2111,9 +2123,17 @@ function doPost(e) {
                         suggestedName: sugeridoStr,
                         intensity: '-',
                         duration: 0,
-                        notes: norm.observacoes || norm.observacoessensacoes || ''
+                        notes: norm.observacoes || norm.observacoessensacoes || '',
+                        synced: true
                     };
                     scheduledCount++;
+                }
+            });
+
+            // Preserva registros locais pendentes (ainda não enviados) caso existam
+            Object.values(logs).forEach(localEntry => {
+                if (localEntry.status !== 'scheduled' && !localEntry.synced) {
+                    freshLogs[localEntry.date] = localEntry;
                 }
             });
 
@@ -2140,7 +2160,7 @@ function doPost(e) {
         }
 
         async function pushEntryToGoogleSheets(entry) {
-            const webhookUrl = localStorage.getItem(STORAGE_KEYS.WEBHOOK_URL);
+            const webhookUrl = localStorage.getItem(STORAGE_KEYS.WEBHOOK_URL) || DEFAULT_WEBHOOK_URL;
             if (!webhookUrl) return;
 
             updateSyncStatusUI('syncing');
@@ -2152,6 +2172,11 @@ function doPost(e) {
                     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                     body: JSON.stringify(payload)
                 });
+                if (logs[entry.date]) {
+                    logs[entry.date].synced = true;
+                    saveLogsToStorage();
+                    renderHistoryTable();
+                }
                 updateSyncStatusUI('connected');
             } catch (err) {
                 console.error('Erro ao enviar para o Google Sheets:', err);
@@ -2160,32 +2185,41 @@ function doPost(e) {
             }
         }
 
-        async function syncAllToSheets() {
+        async function syncPendingToSheets() {
             const webhookUrl = localStorage.getItem(STORAGE_KEYS.WEBHOOK_URL) || DEFAULT_WEBHOOK_URL;
             if (!webhookUrl) {
                 showToast('Cole e salve a URL do Google Apps Script primeiro.', 'info');
                 return;
             }
 
-            const entries = Object.values(logs)
-                .filter(e => e.status !== 'scheduled')
+            // Envia APENAS registros locais que ainda não foram sincronizados
+            const pendingEntries = Object.values(logs)
+                .filter(e => e.status !== 'scheduled' && !e.synced)
                 .sort((a, b) => a.date.localeCompare(b.date));
-            if (entries.length === 0) {
-                showToast('Não há registros locais para sincronizar.', 'info');
+
+            if (pendingEntries.length === 0) {
+                showToast('Todos os registros já estão sincronizados com a planilha!', 'info');
                 return;
             }
 
             updateSyncStatusUI('syncing');
             try {
-                const payloadArray = entries.map(formatEntryForSheet);
+                const payloadArray = pendingEntries.map(formatEntryForSheet);
                 await fetch(webhookUrl, {
                     method: 'POST',
                     mode: 'no-cors',
                     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                     body: JSON.stringify(payloadArray)
                 });
+
+                pendingEntries.forEach(item => {
+                    if (logs[item.date]) logs[item.date].synced = true;
+                });
+                saveLogsToStorage();
+                renderHistoryTable();
+
                 updateSyncStatusUI('connected');
-                showToast(`${entries.length} registros enviados para o Google Sheets!`);
+                showToast(`${pendingEntries.length} registro(s) pendente(s) enviado(s) sem duplicidade!`);
             } catch (err) {
                 console.error(err);
                 updateSyncStatusUI('error');
@@ -2233,7 +2267,6 @@ function doPost(e) {
             showToast('Todos os registros foram limpos!', 'info');
         }
 
-        // Inicializa ao carregar a página
         window.addEventListener('DOMContentLoaded', initApp);
     </script>
 </body>
